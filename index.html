@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>the arcade</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#171922;color:#fff;font-family:monospace;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:12px}
+  canvas{display:block;width:min(100%,900px);height:auto;border:2px solid #555;image-rendering:pixelated;touch-action:manipulation}
+</style>
+</head>
+<body>
+<canvas id="game" width="720" height="600" aria-label="the arcade game"></canvas>
+<script>
+(()=>{
+const c=document.getElementById('game'),g=c.getContext('2d');
+const W=720,H=600,keys={};
+let x=360,y=250,face='right',tokens=0,mode='room';
+let hint='Collect the gold tokens!';
+let blocks=[],dead=false,objs=[],score=0,time=45;
+let lost=false,won=false,last=0;
+const machines=[];
+for(let s=0;s<2;s++)for(let r=0;r<3;r++)for(let col=0;col<2;col++){
+machines.push({x:s===0?35+col*78:529+col*78,y:85+r*110,color:(r+col+s)%2?'#e33d43':'#f2d34c'});
+}
+let seed=90210;
+function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
+const coins=[];
+let tries=0;
+while(coins.length<26&&tries++<10000){
+let o={x:25+rand()*670,y:70+rand()*395,size:6,taken:false};
+if(!machines.some(m=>o.x+o.size>m.x-5&&o.x-o.size<m.x+61&&o.y+o.size>m.y-5&&o.y-o.size<m.y+61)&&!coins.some(p=>Math.hypot(o.x-p.x,o.y-p.y)<p.size+o.size+13))coins.push(o);
+}
+function box(a,b,w,h,color){g.fillStyle=color;g.fillRect(a,b,w,h);}
+function round(a,b,w,h,r,color){g.fillStyle=color;g.beginPath();g.roundRect(a,b,w,h,r);g.fill();}
+function guy(a,b){
+round(a-14,b-14,28,28,3,'white');round(a-10,b-10,20,20,3,'#b6e3e8');g.fillStyle='#222';
+if(face==='right'){g.fillRect(a+5,b-9,5,7);g.fillRect(a+5,b+2,5,7);}
+else if(face==='left'){g.fillRect(a-10,b-9,5,7);g.fillRect(a-10,b+2,5,7);}
+else if(face==='up'){g.fillRect(a-9,b-10,7,5);g.fillRect(a+2,b-10,7,5);}
+else{g.fillRect(a-9,b+5,7,5);g.fillRect(a+2,b+5,7,5);}
+}
+function floor(){
+box(0,0,W,490,'#242631');
+for(let yy=0;yy<490;yy+=48)for(let xx=0;xx<W;xx+=48){g.strokeStyle='#343744';g.strokeRect(xx,yy,48,48);}
+}
+function button(a,b,w,h,label){
+round(a,b,w,h,4,'#fff');g.strokeStyle='#111';g.lineWidth=2;g.strokeRect(a,b,w,h);
+g.fillStyle='#111';g.font='bold 13px monospace';g.textAlign='center';g.fillText(label,a+w/2,b+29);g.textAlign='left';
+}
+function hud(){
+box(0,0,W,55,'#171922');g.fillStyle='white';g.font='bold 23px monospace';g.fillText('the arcade',16,34);
+g.font='bold 17px monospace';g.fillText('TOKENS: '+tokens,560,33);box(0,480,W,120,'#171922');
+box(12,490,395,98,'white');g.strokeStyle='#111';g.lineWidth=2;g.strokeRect(12,490,395,98);
+g.fillStyle='#111';g.font='bold 14px monospace';g.fillText('KEY = MOVEMENT',24,511);
+g.font='12px monospace';g.fillText('W / ↑ = UP S / ↓ = DOWN',24,532);g.fillText('A / ← = LEFT D / → = RIGHT',24,550);
+g.fillText('E = PLAY ESC = EXIT',24,568);g.fillText(hint.slice(0,43),24,582);
+button(425,515,135,48,'PLAY / RETRY');button(575,515,132,48,'EXIT');
+}
+function room(){
+floor();
+const near=machines.find(m=>Math.hypot(x-m.x-28,y-m.y-28)<66);
+machines.forEach(m=>{
+if(m===near){g.save();g.shadowColor='#fff';g.shadowBlur=19;g.strokeStyle='#fff';g.lineWidth=4;g.strokeRect(m.x-3,m.y-3,62,62);g.restore();}
+box(m.x,m.y,56,56,m.color);box(m.x+13,m.y+13,30,30,m.color==='#f2d34c'?'#e33d43':'#f2d34c');
+g.strokeStyle='#151515';g.lineWidth=2;g.strokeRect(m.x,m.y,56,56);
+});
+coins.forEach(o=>{if(!o.taken){g.fillStyle='#e8b94c';g.beginPath();g.arc(o.x,o.y,o.size,0,Math.PI*2);g.fill();}});
+guy(x,y);g.fillStyle='white';g.font='13px monospace';g.fillText('YELLOW = DODGE',18,455);g.fillText('RED = TOKEN RUSH',540,455);hud();
+}
+function dodge(){
+floor();g.fillStyle='#e33d43';g.font='bold 22px monospace';g.fillText('DODGE!',18,84);
+blocks.forEach(b=>box(b.x,b.y,22,22,'#f2d34c'));guy(x,440);g.fillStyle='white';g.font='14px monospace';g.fillText('DODGE THE FALLING BLOCKS',18,462);
+if(dead){box(0,55,W,425,'rgba(0,0,0,.78)');g.fillStyle='white';g.font='bold 36px monospace';g.fillText('GAME OVER',245,230);g.font='16px monospace';g.fillText('PRESS PLAY TO RETRY',230,265);}
+hud();
+}
+function rush(){
+box(0,0,W,490,'#301d25');
+for(let yy=55;yy<480;yy+=48)for(let xx=0;xx<W;xx+=48){g.strokeStyle='#492832';g.strokeRect(xx,yy,48,48);}
+g.fillStyle='#ff6268';g.font='bold 22px monospace';g.fillText('TOKEN RUSH',18,84);
+g.fillStyle='white';g.font='15px monospace';g.fillText('TOKENS: '+score+'/8',18,110);g.fillText('TIME: '+Math.ceil(time),590,84);
+objs.forEach(o=>{if(o.type==='coin'){g.fillStyle='#f2d34c';g.beginPath();g.arc(o.x,o.y,10,0,Math.PI*2);g.fill();}else box(o.x-10,o.y-10,20,20,'#e33d43');});
+guy(x,440);g.fillStyle='white';g.font='13px monospace';g.fillText('CATCH 8 GOLD TOKENS - AVOID RED BLOCKS',18,462);
+if(lost||won){box(0,55,W,425,'rgba(0,0,0,.78)');g.fillStyle=won?'#f2d34c':'#ff6268';g.font='bold 36px monospace';g.fillText(won?'YOU WIN!':'GAME OVER',won?265:245,225);g.fillStyle='white';g.font='16px monospace';g.fillText(won?'YOU CAUGHT 8 TOKENS!':'TOKENS CAUGHT: '+score+'/8',230,260);g.fillText('PRESS PLAY TO RETRY',230,290);}
+hud();
+}
+function nearest(){return machines.find(m=>Math.hypot(x-m.x-28,y-m.y-28)<66);}
+function startDodge(){mode='dodge';dead=false;blocks=[];x=360;hint='Dodge the falling blocks!';}
+function startRush(){mode='rush';lost=false;won=false;objs=[];score=0;time=45;x=360;hint='Catch 8 gold tokens!';}
+function exitGame(){mode='room';dead=false;lost=false;won=false;blocks=[];objs=[];x=360;y=250;hint='Back in the arcade!';}
+function action(){
+if(mode==='dodge'){if(dead)startDodge();return;}
+if(mode==='rush'){if(lost||won)startRush();return;}
+let m=nearest();if(!m){hint='Walk closer to a machine first!';return;}
+if(tokens<2){hint='You need 2 tokens to play!';return;}
+tokens-=2;if(m.color==='#e33d43')startRush();else startDodge();
+}
+function blocked(nx,ny){return machines.some(m=>nx+14>m.x&&nx-14<m.x+56&&ny+14>m.y&&ny-14<m.y+56);}
+function frame(t){
+let dt=Math.min((t-last)/16||1,2);last=t;
+if(mode==='room'){
+let dx=0,dy=0;
+if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;
+if(dx||dy)face=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');
+let nx=x+dx*2.5*dt,ny=y+dy*2.5*dt;
+if(nx>15&&nx<705&&!blocked(nx,y))x=nx;if(ny>65&&ny<470&&!blocked(x,ny))y=ny;
+coins.forEach(o=>{if(!o.taken&&Math.hypot(x-o.x,y-o.y)<18){o.taken=true;tokens++;hint='You collected a token!';}});
+room();
+}else if(mode==='dodge'){
+if(!dead){
+let dx=0;if(keys.ArrowLeft||keys.a){dx--;face='left';}if(keys.ArrowRight||keys.d){dx++;face='right';}
+x=Math.max(20,Math.min(700,x+dx*3.5*dt));
+if(Math.random()<.025*dt)blocks.push({x:20+Math.random()*670,y:65});
+blocks.forEach(b=>b.y+=3.2*dt);
+if(blocks.some(b=>Math.abs(b.x-(x-11))<22&&Math.abs(b.y-428)<24))dead=true;
+blocks=blocks.filter(b=>b.y<490);
+}
+dodge();
+}else{
+if(!lost&&!won){
+let dx=0;if(keys.ArrowLeft||keys.a){dx--;face='left';}if(keys.ArrowRight||keys.d){dx++;face='right';}
+x=Math.max(20,Math.min(700,x+dx*4*dt));time-=dt/60;
+if(Math.random()<.045*dt)objs.push({x:25+Math.random()*670,y:65,type:Math.random()<.68?'coin':'hazard',speed:2.2+Math.random()*1.8});
+objs.forEach(o=>o.y+=o.speed*dt);
+objs.forEach(o=>{if(!o.hit&&Math.abs(o.x-x)<22&&Math.abs(o.y-440)<23){o.hit=true;if(o.type==='coin'){score++;if(score>=8)won=true;}else lost=true;}});
+objs=objs.filter(o=>o.y<490&&!o.hit);if(time<=0&&!won)lost=true;
+}
+rush();
+}
+requestAnimationFrame(frame);
+}
+c.addEventListener('click',e=>{
+let r=c.getBoundingClientRect(),mx=(e.clientX-r.left)*W/r.width,my=(e.clientY-r.top)*H/r.height;
+if(mx>=575&&my>=515&&mx<=707&&my<=563){exitGame();return;}
+if(mx>=425&&my>=515&&mx<=560&&my<=563){action();return;}
+if(mode==='room')action();
+});
+window.addEventListener('keydown',e=>{
+let k=e.key.length===1?e.key.toLowerCase():e.key;
+if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+keys[k]=true;if(k==='e'&&!e.repeat)action();if(k==='Escape')exitGame();
+});
+window.addEventListener('keyup',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false;});
+room();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
